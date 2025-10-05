@@ -1,0 +1,630 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Simulator Screening & Classifying — PILM</title>
+  <meta name="description" content="Simulator screening/classifying: vibrating, trommel, inclined, banana, high-frequency. PSD, efficiency, capacity, export CSV/PNG." />
+
+  <!-- Tailwind CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root{
+      --pilm-red:#b30000;
+      --pilm-black:#0b0b0b;
+      --bg:#ffffff;
+    }
+    html,body{height:100%;}
+    body{background:var(--bg);color:var(--pilm-black);font-family:Inter,ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial}
+    .ease-soft{transition:all .28s cubic-bezier(.2,.9,.2,1)}
+    .card{background:#fff;border-radius:.75rem;box-shadow:0 6px 20px rgba(11,11,11,0.06);}
+    .sim-image{max-height:520px;object-fit:contain;width:100%}
+    @media (min-width:1024px){
+      .col-layout{grid-template-columns:360px 1fr 420px}
+    }
+    /* small helpers */
+    .field-label{font-size:.78rem;color:#334155}
+    .small-muted{font-size:.78rem;color:#64748b}
+    .kbd{background:#f1f5f9;border:1px solid #e2e8f0;padding:.18rem .4rem;border-radius:.35rem;font-size:.75rem}
+  </style>
+</head>
+<body class="antialiased">
+
+  <!-- Header -->
+  <header class="border-b">
+    <div class="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-md bg-[var(--pilm-red)] flex items-center justify-center text-white font-bold">P</div>
+        <div>
+          <h1 class="text-lg font-semibold">Simulator Screening & Classifying — PILM</h1>
+          <div class="text-xs text-slate-500">Vibrating • Trommel • Inclined • Banana • High-frequency</div>
+        </div>
+      </div>
+      <nav class="flex items-center gap-4 text-sm">
+        <span class="small-muted">Warna: <b class="text-[var(--pilm-red)]">Merah</b> • <b class="text-black">Hitam</b></span>
+        <button id="exportReport" class="px-3 py-2 border rounded-md text-sm hover:bg-slate-100 ease-soft">Unduh Grafik (PNG)</button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- Main -->
+  <main class="max-w-7xl mx-auto px-6 py-8">
+    <div class="grid gap-6 col-layout">
+
+      <!-- LEFT: Controls -->
+      <aside class="card p-5 ease-soft">
+        <h2 class="font-semibold text-base">Pengaturan Simulasi</h2>
+        <p class="text-xs text-slate-500 mt-1">Pilih alat, masukkan PSD input dan parameter proses.</p>
+
+        <form id="simForm" class="mt-4 space-y-3">
+          <label class="block text-sm">
+            <span class="field-label">Jenis Ayakan</span>
+            <select id="equipment" class="mt-1 block w-full p-2 border rounded-md">
+              <option value="vibrating">Vibrating Screen</option>
+              <option value="trommel">Trommel (Rotary) Screen</option>
+              <option value="inclined">Inclined Screen</option>
+              <option value="banana">Banana Screen</option>
+              <option value="highfreq">High-Frequency Screen</option>
+            </select>
+          </label>
+
+          <div class="grid grid-cols-2 gap-3">
+            <label class="text-sm">
+              <span class="field-label">Screen Area (m²)</span>
+              <input id="screenArea" type="number" step="0.1" value="2.5" class="mt-1 p-2 border rounded-md" />
+            </label>
+            <label class="text-sm">
+              <span class="field-label">Open Area Fraction (%)</span>
+              <input id="openArea" type="number" step="0.1" value="15" class="mt-1 p-2 border rounded-md" />
+            </label>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <label class="text-sm">
+              <span class="field-label">Feed Rate (t/h)</span>
+              <input id="feedRate" type="number" step="0.1" value="50" class="mt-1 p-2 border rounded-md" />
+            </label>
+            <label class="text-sm">
+              <span class="field-label">Material Density (t/m³)</span>
+              <input id="density" type="number" step="0.01" value="2.7" class="mt-1 p-2 border rounded-md" />
+            </label>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <label class="text-sm">
+              <span class="field-label">Aperture (mm)</span>
+              <input id="aperture" type="number" step="0.1" value="6" class="mt-1 p-2 border rounded-md" />
+            </label>
+            <label class="text-sm">
+              <span class="field-label">Alpha (logistic sharpness)</span>
+              <input id="alpha" type="number" step="0.01" value="0.8" class="mt-1 p-2 border rounded-md" />
+            </label>
+          </div>
+
+          <!-- Equipment-specific -->
+          <div id="equipParams" class="space-y-2">
+            <!-- Vibrating -->
+            <div id="params_vibrating" class="">
+              <div class="grid grid-cols-2 gap-3">
+                <label class="text-sm"><span class="field-label">Frequency (Hz)</span><input id="freq" type="number" step="0.1" value="12" class="mt-1 p-2 border rounded-md" /></label>
+                <label class="text-sm"><span class="field-label">Amplitude (mm)</span><input id="amp" type="number" step="0.1" value="3" class="mt-1 p-2 border rounded-md" /></label>
+              </div>
+              <label class="text-sm"><span class="field-label">Inclination (°)</span><input id="angle" type="number" value="15" class="mt-1 p-2 border rounded-md" /></label>
+            </div>
+
+            <!-- Trommel -->
+            <div id="params_trommel" class="hidden">
+              <div class="grid grid-cols-2 gap-3">
+                <label class="text-sm"><span class="field-label">Drum Diameter (m)</span><input id="drumD" type="number" step="0.01" value="1.2" class="mt-1 p-2 border rounded-md" /></label>
+                <label class="text-sm"><span class="field-label">Drum Length (m)</span><input id="drumL" type="number" step="0.1" value="3" class="mt-1 p-2 border rounded-md" /></label>
+              </div>
+              <div class="grid grid-cols-2 gap-3">
+                <label class="text-sm"><span class="field-label">RPM</span><input id="drumRPM" type="number" step="0.1" value="8" class="mt-1 p-2 border rounded-md" /></label>
+                <label class="text-sm"><span class="field-label">Inclination (°)</span><input id="drumAngle" type="number" value="2" class="mt-1 p-2 border rounded-md" /></label>
+              </div>
+            </div>
+
+            <!-- High-frequency (reuse freq/amp) -->
+            <div id="params_highfreq" class="hidden">
+              <div class="grid grid-cols-2 gap-3">
+                <label class="text-sm"><span class="field-label">Frequency HF (Hz)</span><input id="hf_freq" type="number" value="60" class="mt-1 p-2 border rounded-md" /></label>
+                <label class="text-sm"><span class="field-label">Amplitude HF (mm)</span><input id="hf_amp" type="number" value="0.6" class="mt-1 p-2 border rounded-md" /></label>
+              </div>
+            </div>
+
+          </div>
+
+          <label class="text-sm">
+            <span class="field-label">PSD Feed (bins in µm) — comma separated (largest → smallest)</span>
+            <input id="psd_bins" type="text" value="10000,5000,2500,1000,500,250,125,63" class="mt-1 p-2 border rounded-md" />
+          </label>
+          <label class="text-sm">
+            <span class="field-label">PSD Feed (mass % for each bin — comma separated)</span>
+            <input id="psd_mass" type="text" value="10,15,20,25,15,8,5,2" class="mt-1 p-2 border rounded-md" />
+          </label>
+
+          <div class="flex gap-2 mt-3">
+            <button id="runBtn" type="button" class="flex-1 px-3 py-2 rounded-md bg-[var(--pilm-red)] text-white font-medium">Jalankan</button>
+            <button id="resetBtn" type="button" class="px-3 py-2 rounded-md border">Reset</button>
+          </div>
+
+          <div class="text-xs text-slate-500 mt-2">Catatan: model bersifat pendekatan. Gunakan alpha & K untuk kalibrasi.</div>
+        </form>
+      </aside>
+
+      <!-- CENTER: Results & Charts -->
+      <section class="card p-5 ease-soft">
+        <div class="flex items-start justify-between gap-4">
+          <div>
+            <h3 class="font-semibold">Hasil Simulasi</h3>
+            <p class="text-xs text-slate-500 mt-1">Nilai estimasi berdasarkan PSD input dan parameter alat.</p>
+          </div>
+          <div class="flex gap-2">
+            <button id="downloadCSV" class="px-3 py-2 border rounded-md text-sm">Download CSV</button>
+            <button id="downloadCharts" class="px-3 py-2 border rounded-md text-sm">Download Grafik</button>
+          </div>
+        </div>
+
+        <div class="mt-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div class="p-4 rounded border">
+            <div class="grid gap-2 text-sm">
+              <div class="flex justify-between"><span class="small-muted">Metode / Alat</span><b id="outEquip">-</b></div>
+              <div class="flex justify-between"><span class="small-muted">Efisiensi (η %)</span><b id="outEta">-</b></div>
+              <div class="flex justify-between"><span class="small-muted">Kap. Teoretis (t/h)</span><b id="outQtheor">-</b></div>
+              <div class="flex justify-between"><span class="small-muted">Kap. Efektif (t/h)</span><b id="outQeff">-</b></div>
+              <div class="flex justify-between"><span class="small-muted">Open area (%)</span><b id="outOpen">-</b></div>
+              <div class="flex justify-between"><span class="small-muted">Waktu tinggal (s)</span><b id="outT">-</b></div>
+            </div>
+          </div>
+
+          <div class="p-4 rounded border">
+            <h4 class="text-sm font-medium">Ringkasan</h4>
+            <div id="outSummary" class="mt-2 text-sm text-slate-600">Jalankan simulasi untuk melihat ringkasan.</div>
+          </div>
+        </div>
+
+        <hr class="my-4" />
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div class="p-3 rounded bg-slate-50">
+            <h4 class="text-sm font-medium mb-2">PSD: Feed vs Product</h4>
+            <canvas id="psdChart" height="240"></canvas>
+          </div>
+          <div class="p-3 rounded bg-slate-50">
+            <h4 class="text-sm font-medium mb-2">Cumulative Passing (%)</h4>
+            <canvas id="cumChart" height="240"></canvas>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- RIGHT: Illustration -->
+      <aside class="card p-5 ease-soft">
+        <h3 class="font-semibold">Ilustrasi Alat</h3>
+        <p class="text-xs text-slate-500 mt-1">Gambar berubah sesuai alat yang dipilih. Klik kanan → simpan gambar.</p>
+
+        <div class="mt-4 flex items-center justify-center">
+          <div id="simCanvas" class="w-full h-80 flex items-center justify-center"></div>
+        </div>
+
+        <div class="mt-4 text-xs text-slate-500">Transisi gambar halus. Area cukup luas agar ilustrasi terlihat penuh.</div>
+      </aside>
+
+    </div>
+  </main>
+
+  <footer class="max-w-7xl mx-auto px-6 py-4 text-xs text-slate-500">© Politeknik Industri Logam Morowali — Simulator edukasi (estimasi)</footer>
+
+  <!-- SCRIPT -->
+  <script>
+    // --- helpers ---
+    const $ = (sel) => document.querySelector(sel);
+    const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+    // DOM refs
+    const equipment = $('#equipment');
+    const screenArea = $('#screenArea');
+    const openArea = $('#openArea');
+    const feedRate = $('#feedRate');
+    const density = $('#density');
+    const aperture = $('#aperture');
+    const alphaInput = $('#alpha');
+    const psd_bins = $('#psd_bins');
+    const psd_mass = $('#psd_mass');
+
+    // equipment-specific DOM
+    const params_vibrating = $('#params_vibrating');
+    const params_trommel = $('#params_trommel');
+    const params_highfreq = $('#params_highfreq');
+
+    const freq = $('#freq'), amp = $('#amp'), angle = $('#angle');
+    const drumD = $('#drumD'), drumL = $('#drumL'), drumRPM = $('#drumRPM'), drumAngle = $('#drumAngle');
+    const hf_freq = $('#hf_freq'), hf_amp = $('#hf_amp');
+
+    const runBtn = $('#runBtn'), resetBtn = $('#resetBtn');
+    const downloadCSV = $('#downloadCSV'), downloadCharts = $('#downloadCharts');
+    const exportReport = $('#exportReport');
+
+    const outEquip = $('#outEquip'), outEta = $('#outEta'), outQtheor = $('#outQtheor'), outQeff = $('#outQeff'), outOpen = $('#outOpen'), outT = $('#outT'), outSummary = $('#outSummary');
+
+    // Charts
+    const psdCtx = document.getElementById('psdChart').getContext('2d');
+    const cumCtx = document.getElementById('cumChart').getContext('2d');
+    const psdChart = new Chart(psdCtx, { type:'bar', data:{ labels:[], datasets:[ {label:'Feed', data:[], backgroundColor:'#ea580c'},{label:'Product', data:[], backgroundColor:'#fb7185'} ] }, options:{ responsive:true, interaction:{mode:'index'}, scales:{ y:{ beginAtZero:true, title:{display:true,text:'Mass %'} } } } });
+    const cumChart = new Chart(cumCtx, { type:'line', data:{ labels:[], datasets:[ {label:'Feed %passing', data:[], borderColor:'#2563eb', tension:0.3, fill:false},{label:'Product %passing', data:[], borderColor:'#b30000', tension:0.3, fill:false} ] }, options:{ responsive:true, scales:{ y:{ beginAtZero:true, max:100, title:{display:true,text:'% Passing'} } } } });
+
+    // Utility: parse PSD inputs
+    function parseArrayInput(str){
+      return str.split(',').map(s=>parseFloat(s.trim())).filter(x=>!isNaN(x));
+    }
+
+    // logistic pass probability: size in µm, aperture in mm -> convert aperture to µm
+    function passProb(size_um, aperture_mm, alpha){
+      const a_um = aperture_mm * 1000;
+      // logistic: P = 1 / (1 + exp(alpha*(size - aperture)))
+      // alpha controls sharpness (bigger alpha -> steeper)
+      const expo = Math.exp(alpha * (size_um - a_um));
+      return 1 / (1 + expo);
+    }
+
+    // PSD cumulative passing (given bins largest->smallest)
+    function cumulativePassing(bins, mass){
+      // bins: [10000,5000,...], mass: [..] same length
+      const n = bins.length;
+      // percent passing at each cut = sum mass of bins <= cut
+      // we want percent passing at bin edge (cut = bin size)
+      const total = mass.reduce((a,b)=>a+b,0);
+      const cum = [];
+      for(let i=0;i<n;i++){
+        // passing = sum of bins j where bin_size <= bins[i]
+        let pass = 0;
+        for(let j=i;j<n;j++){
+          pass += mass[j];
+        }
+        cum.push(total>0 ? +(pass/total*100).toFixed(3) : 0);
+      }
+      return cum;
+    }
+
+    // compute residence time simple approximations
+    function residenceTime(equip){
+      if(equip==='vibrating'){
+        // t = length / (v * cosθ). estimate length ~ 1.5 * sqrt(area) (heuristic)
+        const A = parseFloat(screenArea.value) || 1;
+        const L = Math.max(0.5, 1.5 * Math.sqrt(A));
+        const f = parseFloat(freq.value) || 10;
+        const A_mm = parseFloat(amp.value) || 3; // mm
+        const v = 2 * Math.PI * f * (A_mm/1000); // m/s (approx surface particle speed)
+        const theta = (parseFloat(angle.value)||0) * Math.PI/180;
+        const t = Math.abs(L / ( (v||0.0001) * Math.cos(theta) ));
+        return t;
+      } else if(equip==='trommel'){
+        const D = parseFloat(drumD.value)||1.0;
+        const L = parseFloat(drumL.value)||2.0;
+        const rpm = parseFloat(drumRPM.value)||6;
+        // approximate revolutions per second
+        const N = rpm/60;
+        const theta = (parseFloat(drumAngle.value)||0) * Math.PI/180;
+        // t = L / (pi * D * N * cosθ)
+        const denom = Math.PI * D * N * Math.cos(theta) || 0.0001;
+        return Math.abs(L / denom);
+      } else if(equip==='inclined' || equip==='banana'){
+        // similar to vibrating but slower
+        const A = parseFloat(screenArea.value) || 1;
+        const L = Math.max(0.5, 1.2 * Math.sqrt(A));
+        const v = 0.2; // m/s typical surface velocity for inclined screen (estimate)
+        const theta = (parseFloat(angle.value)||10) * Math.PI/180;
+        return Math.abs(L / (v * Math.cos(theta)));
+      } else if(equip==='highfreq'){
+        // smaller t but high cycles
+        const A = parseFloat(screenArea.value) || 1;
+        const L = Math.max(0.5, 1.0 * Math.sqrt(A));
+        const v = 2 * Math.PI * (parseFloat(hf_freq.value)||50) * ((parseFloat(hf_amp.value)||0.6)/1000);
+        const theta = 0;
+        return Math.abs(L / ( (v||0.0001) * Math.cos(theta) ));
+      } else {
+        return 0;
+      }
+    }
+
+    // compute particle surface speed for capacity formula
+    function particleSpeed(equip){
+      if(equip==='vibrating'){
+        const f = parseFloat(freq.value)||10;
+        const A_mm = parseFloat(amp.value)||3;
+        return 2 * Math.PI * f * (A_mm/1000); // m/s
+      } else if(equip==='trommel'){
+        const rpm = parseFloat(drumRPM.value)||8;
+        const D = parseFloat(drumD.value)||1.0;
+        const peripheral = Math.PI * D * (rpm/60); // m/s (approx)
+        return peripheral * 0.2; // effective particle transport speed (some fraction)
+      } else if(equip==='highfreq'){
+        const f = parseFloat(hf_freq.value)||60;
+        const A_mm = parseFloat(hf_amp.value)||0.6;
+        return 2 * Math.PI * f * (A_mm/1000);
+      } else {
+        // inclined or banana: assume slow conveyor-like transport
+        return 0.2; // m/s
+      }
+    }
+
+    // main compute
+    function compute(){
+      // parse PSD
+      const bins = parseArrayInput(psd_bins.value); // µm
+      let mass = parseArrayInput(psd_mass.value);
+      if(bins.length === 0 || mass.length === 0 || bins.length !== mass.length){
+        return alert('Pastikan PSD bins dan mass diisi dengan benar (jumlah sama).');
+      }
+      // normalize mass %
+      const totalMass = mass.reduce((a,b)=>a+b,0) || 1;
+      mass = mass.map(m => m / totalMass * 100);
+
+      const equip = equipment.value;
+      const aperture_mm = parseFloat(aperture.value) || 6;
+      const alpha = parseFloat(alphaInput.value) || 0.8;
+      const area = parseFloat(screenArea.value) || 1;
+      const openFracPerc = parseFloat(openArea.value) || 15;
+      const openFrac = Math.max(0.0001, Math.min(100, openFracPerc))/100.0;
+      const Qfeed = parseFloat(feedRate.value) || 1; // t/h
+      const rho = parseFloat(density.value) || 2.7;
+      const K = 0.6; // correction factor (field), could be user input later
+
+      // compute pass probability per bin (bins are ordered largest->smallest)
+      const passProbArr = bins.map(b => passProb(b, aperture_mm, alpha));
+      // mass (percent) that passes from each bin:
+      const passMassArr = mass.map((m,i)=> m * passProbArr[i] / 100 * 100); // m (%) * P -> % of total
+      // because mass is in percent, keep consistent: passMassArr in percent of total mass
+      // total undersize in feed (theoretical if aperture acts as cut)
+      const undersize_feed = passMassArr.reduce((a,b)=>a+b,0); // % of feed mass
+      // In product undersize (assuming all passed material collected as undersize)
+      // Here we assume single screen pass; product undersize = undersize_feed * (some efficiency factor)
+      // Use kinetic / residence time to estimate separation effectiveness
+      const t_res = residenceTime(equip);
+      // choose kinetic constant k (depends on equipment) — heuristics
+      let k = 0.6; // generic
+      if(equip==='vibrating') k = 0.9;
+      if(equip==='trommel') k = 0.5;
+      if(equip==='highfreq') k = 1.2;
+      if(equip==='inclined') k = 0.6;
+      if(equip==='banana') k = 0.8;
+      // efficiency from kinetic model: eta_t = 1 - exp(-k * t)
+      const eta_t = 1 - Math.exp(-k * (t_res/1.0)); // t in seconds
+      // final undersize in product (percent of feed mass)
+      const undersize_product = undersize_feed * eta_t;
+
+      // screening efficiency (η) defined as undersize_product / undersize_feed (if undersize_feed>0)
+      const eta = (undersize_feed>0) ? (undersize_product / undersize_feed) * 100 : 0;
+
+      // capacity theoretical
+      // open area (m2) = openFrac * screenArea
+      const openArea_m2 = openFrac * area;
+      // particle speed (m/s) estimate:
+      const v = particleSpeed(equip) || 0.2;
+      // volume flow through holes per second = openArea_m2 * v (m3/s)
+      const vol_m3s = openArea_m2 * v;
+      // mass flow through holes per hour (ton/h) = vol_m3s * rho * 3600
+      const Q_theoretical = vol_m3s * rho * 3600 * K; // ton/h (with K factor)
+      // effective capacity limited by feed (we cannot exceed feed)
+      const Q_effective = Math.min(Qfeed, Q_theoretical);
+
+      // build PSD product: for each bin, product mass percent = mass * (1 - P(stay oversize)??)
+      // Product undersize consists of passed mass * eta_t; oversize contains remaining mass.
+      // More realistically: product stream separates into undersize product (collected) and oversize product (retained).
+      const product_mass_percent = mass.map((m,i)=>{
+        // amount of mass in bin that actually passes to undersize product: m * passProb * eta_t
+        const passed = m * passProbArr[i] * eta_t;
+        // amount remaining in oversize product: m - (passed)
+        const remaining = m - passed;
+        return { bin:bins[i], feed_pct: m, pass_pct: passed, remain_pct: remaining };
+      });
+
+      // build arrays for charts
+      const labels = bins.map(b=> b + ' µm');
+      const feedData = mass.map(m=> +m.toFixed(3));
+      const prodData = product_mass_percent.map(x=> +x.pass_pct.toFixed(3));
+
+      // cumulative passing (largest->smallest)
+      const feedCum = cumulativePassing(bins, mass);
+      // product cumulative: compute product mass array first (undersize product from each bin = pass_pct)
+      const prodMassArray = product_mass_percent.map(x => x.pass_pct);
+      const prodCum = cumulativePassing(bins, prodMassArray);
+
+      // update charts
+      psdChart.data.labels = labels;
+      psdChart.data.datasets[0].data = feedData;
+      psdChart.data.datasets[1].data = prodData;
+      psdChart.update();
+
+      cumChart.data.labels = labels;
+      cumChart.data.datasets[0].data = feedCum;
+      cumChart.data.datasets[1].data = prodCum;
+      cumChart.update();
+
+      // update outputs
+      outEquip.textContent = equipment.options[equipment.selectedIndex].text;
+      outEta.textContent = isFinite(eta) ? eta.toFixed(2) + ' %' : '-';
+      outQtheor.textContent = isFinite(Q_theoretical) ? Q_theoretical.toFixed(2) : '-';
+      outQeff.textContent = isFinite(Q_effective) ? Q_effective.toFixed(2) : '-';
+      outOpen.textContent = (openFrac*100).toFixed(2) + ' %';
+      outT.textContent = isFinite(t_res) ? t_res.toFixed(2) + ' s' : '-';
+      outSummary.innerHTML = `Feed ${Qfeed} t/h — undersize feed ≈ <b>${undersize_feed.toFixed(2)}%</b>. Dengan residence time ≈ <b>${t_res.toFixed(2)}</b> s dan k≈${k}, efisiensi pemisahan diperkirakan <b>${(eta?eta.toFixed(2):0)}%</b>.`;
+
+      // save last result
+      window._lastScreening = {
+        equip, bins, mass, passProbArr, product_mass_percent, undersize_feed, undersize_product, eta, Q_theoretical, Q_effective, openFrac_m2: openArea_m2, t_res
+      };
+    }
+
+    // render illustration
+    const simCanvas = $('#simCanvas');
+    function clearSim(){ simCanvas.innerHTML = ''; }
+    function renderIllustration(key){
+      clearSim();
+      const wrapper = document.createElement('div'); wrapper.className='w-full h-full flex items-center justify-center p-4 ease-soft'; wrapper.style.opacity=0; wrapper.style.transition='opacity .35s ease';
+      if(key==='vibrating') wrapper.appendChild(createVibratingSVG());
+      else if(key==='trommel') wrapper.appendChild(createTrommelSVG());
+      else if(key==='inclined') wrapper.appendChild(createInclinedSVG());
+      else if(key==='banana') wrapper.appendChild(createBananaSVG());
+      else if(key==='highfreq') wrapper.appendChild(createHighFreqSVG());
+      simCanvas.appendChild(wrapper);
+      requestAnimationFrame(()=> wrapper.style.opacity = 1);
+    }
+
+    // SVG generators (simple stylized)
+    function createVibratingSVG(){
+      const ns='http://www.w3.org/2000/svg'; const svg=document.createElementNS(ns,'svg'); svg.setAttribute('viewBox','0 0 600 400'); svg.setAttribute('width','100%'); svg.setAttribute('height','100%');
+      svg.innerHTML = `
+        <rect x='10' y='20' width='580' height='360' rx='12' fill='#fbfbfb'/>
+        <g transform='translate(40,60)'>
+          <rect x='0' y='0' width='420' height='80' rx='6' fill='#fff' stroke='#eee'/>
+          <circle cx='60' cy='40' r='5' fill='#b30000' />
+          <circle cx='100' cy='40' r='4' fill='#c026d3' />
+          <circle cx='160' cy='40' r='6' fill='#f97316' />
+          <text x='0' y='-8' fill='#334155' font-size='14'>Vibrating Screen (top deck)</text>
+        </g>
+      `;
+      return svg;
+    }
+    function createTrommelSVG(){
+      const ns='http://www.w3.org/2000/svg'; const svg=document.createElementNS(ns,'svg'); svg.setAttribute('viewBox','0 0 600 400'); svg.setAttribute('width','100%'); svg.setAttribute('height','100%');
+      svg.innerHTML = `
+        <rect x='10' y='20' width='580' height='360' rx='12' fill='#fbfbfb'/>
+        <g transform='translate(50,60)'>
+          <ellipse cx='220' cy='80' rx='160' ry='60' fill='#fff' stroke='#eee'/>
+          <rect x='20' y='160' width='120' height='40' rx='6' fill='#fff' stroke='#eee'/>
+          <text x='0' y='-10' fill='#334155' font-size='14'>Trommel (rotary drum)</text>
+        </g>
+      `;
+      return svg;
+    }
+    function createInclinedSVG(){
+      const ns='http://www.w3.org/2000/svg'; const svg=document.createElementNS(ns,'svg'); svg.setAttribute('viewBox','0 0 600 400'); svg.setAttribute('width','100%'); svg.setAttribute('height','100%');
+      svg.innerHTML = `
+        <rect x='10' y='20' width='580' height='360' rx='12' fill='#fbfbfb'/>
+        <g transform='translate(40,60)'>
+          <rect x='0' y='40' width='420' height='40' rx='6' fill='#fff' stroke='#eee' transform='rotate(-12 50 60)'/>
+          <text x='0' y='-8' fill='#334155' font-size='14'>Inclined Screen</text>
+        </g>
+      `;
+      return svg;
+    }
+    function createBananaSVG(){
+      const ns='http://www.w3.org/2000/svg'; const svg=document.createElementNS(ns,'svg'); svg.setAttribute('viewBox','0 0 600 400'); svg.setAttribute('width','100%'); svg.setAttribute('height','100%');
+      svg.innerHTML = `
+        <rect x='10' y='20' width='580' height='360' rx='12' fill='#fbfbfb'/>
+        <g transform='translate(40,50)'>
+          <path d='M0 40 C60 10,120 10,180 40 C240 70,300 70,360 40 L360 80 L0 80 Z' fill='#fff' stroke='#eee'/>
+          <text x='0' y='-8' fill='#334155' font-size='14'>Banana Screen (multi-slope)</text>
+        </g>
+      `;
+      return svg;
+    }
+    function createHighFreqSVG(){
+      const ns='http://www.w3.org/2000/svg'; const svg=document.createElementNS(ns,'svg'); svg.setAttribute('viewBox','0 0 600 400'); svg.setAttribute('width','100%'); svg.setAttribute('height','100%');
+      svg.innerHTML = `
+        <rect x='10' y='20' width='580' height='360' rx='12' fill='#fbfbfb'/>
+        <g transform='translate(40,60)'>
+          <rect x='0' y='0' width='420' height='40' rx='6' fill='#fff' stroke='#eee'/>
+          <g transform='translate(20,6)'><rect x='0' y='0' width='380' height='28' fill='#fff'/><circle cx='30' cy='14' r='3' fill='#b30000'/></g>
+          <text x='0' y='-8' fill='#334155' font-size='14'>High-Frequency Screen</text>
+        </g>
+      `;
+      return svg;
+    }
+
+    // update equipment-specific UI
+    function updateEquipUI(){
+      const v = equipment.value;
+      params_vibrating.classList.add('hidden');
+      params_trommel.classList.add('hidden');
+      params_highfreq.classList.add('hidden');
+      if(v==='vibrating') params_vibrating.classList.remove('hidden');
+      if(v==='trommel') params_trommel.classList.remove('hidden');
+      if(v==='highfreq') params_highfreq.classList.remove('hidden');
+      renderIllustration(v);
+    }
+    equipment.addEventListener('change', updateEquipUI);
+
+    // exports
+    downloadCSV.addEventListener('click', ()=>{
+      const r = window._lastScreening;
+      if(!r) return alert('Jalankan simulasi terlebih dahulu.');
+      const rows = [];
+      rows.push(['Parameter','Value']);
+      rows.push(['Equipment', equipment.options[equipment.selectedIndex].text]);
+      rows.push(['Screen area (m2)', screenArea.value]);
+      rows.push(['Open area (%)', openArea.value]);
+      rows.push(['Feed (t/h)', feedRate.value]);
+      rows.push(['Density (t/m3)', density.value]);
+      rows.push(['Aperture (mm)', aperture.value]);
+      rows.push(['Alpha', alphaInput.value]);
+      rows.push(['Residence time (s)', r.t_res]);
+      rows.push(['Kinetic k used', 'see code']);
+      rows.push([]);
+      rows.push(['PSD bin (µm)','Feed %','Pass % (product)','Remain %']);
+      r.product_mass_percent.forEach(p=>{
+        rows.push([p.bin, p.feed_pct.toFixed(3), p.pass_pct.toFixed(3), p.remain_pct.toFixed(3)]);
+      });
+      rows.push([]);
+      rows.push(['Summary']);
+      rows.push(['undersize_feed %', r.undersize_feed.toFixed(3)]);
+      rows.push(['undersize_product %', r.undersize_product ? r.undersize_product.toFixed(3) : (r.undersize_feed * (1 - Math.exp(-0.6*(r.t_res))).toFixed? (r.undersize_feed * (1 - Math.exp(-0.6*(r.t_res)))).toFixed(3) : '')]);
+      rows.push(['eta %', r.eta ? r.eta.toFixed(3) : '']);
+      rows.push(['Q_theor (t/h)', r.Q_theoretical ? r.Q_theoretical.toFixed(3) : '']);
+      const csv = rows.map(r=> r.map(c=> '"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\n');
+      const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a'); a.href = url; a.download = 'screening_result.csv'; a.click(); URL.revokeObjectURL(url);
+    });
+
+    // download combined charts PNG
+    downloadCharts.addEventListener('click', async ()=>{
+      const c1 = document.getElementById('psdChart');
+      const c2 = document.getElementById('cumChart');
+      // create canvas
+      const w = Math.max(c1.width, c2.width);
+      const h = c1.height + c2.height + 20;
+      const canvas = document.createElement('canvas'); canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d'); ctx.fillStyle = '#ffffff'; ctx.fillRect(0,0,w,h);
+      const img1 = new Image(); img1.src = c1.toDataURL('image/png');
+      const img2 = new Image(); img2.src = c2.toDataURL('image/png');
+      await new Promise(res=> img1.onload = res);
+      ctx.drawImage(img1, 0, 0);
+      await new Promise(res=> img2.onload = res);
+      ctx.drawImage(img2, 0, c1.height + 20);
+      const a = document.createElement('a'); a.href = canvas.toDataURL('image/png'); a.download = 'screening_charts.png'; a.click();
+    });
+
+    exportReport.addEventListener('click', ()=>{
+      // convenience: download charts and CSV
+      downloadCharts.click();
+      downloadCSV.click();
+      alert('Grafik & CSV diunduh. Gabungkan sesuai kebutuhan untuk laporan.');
+    });
+
+    // reset
+    resetBtn.addEventListener('click', ()=>{
+      document.getElementById('simForm').reset();
+      // restore defaults
+      psd_bins.value = '10000,5000,2500,1000,500,250,125,63';
+      psd_mass.value = '10,15,20,25,15,8,5,2';
+      updateEquipUI();
+      setTimeout(()=>{ psdChart.data.labels=[]; psdChart.data.datasets[0].data=[]; psdChart.data.datasets[1].data=[]; psdChart.update(); cumChart.data.labels=[]; cumChart.data.datasets.forEach(d=>d.data=[]); cumChart.update(); },50);
+    });
+
+    // initial
+    window.addEventListener('load', ()=>{
+      updateEquipUI();
+      // small initial compute
+      setTimeout(()=>{ $('#runBtn').click(); }, 500);
+    });
+
+    runBtn.addEventListener('click', compute);
+
+  </script>
+</body>
+</html>
